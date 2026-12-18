@@ -11,7 +11,7 @@ import { sanitizeRegion, type Region } from "./region";
 
 export type DocType = "quote" | "invoice";
 /** History status (lib/status.ts): quotes draft/sent/accepted/refused, invoices sent/paid. */
-export type DocStatus = "draft" | "sent" | "accepted" | "refused" | "paid";
+export type DocStatus = "draft" | "sent" | "accepted" | "invoiced" | "refused" | "paid";
 export const MAX_ITEMS = 200;
 const MAX_STR = 1000;
 
@@ -80,13 +80,16 @@ const ymd = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 
 export type Totals = Pick<FullDoc, "subtotal" | "discountAmount" | "taxLines" | "total" | "depositAmt" | "balance">;
 
-/** Same arithmetic as the editor (rounded to the cent where printed). */
+const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+
+/** Same arithmetic as the editor (rounded to the cent where printed). Non-finite quantities or rates count as zero. */
 export function computeTotals(items: DocItem[], discountPct: number, taxPreset: string, customRate: number, depositPct: number, lang: "fr" | "en" | "zh" | "ar" = "fr", opts: { localRate?: number; docVat?: number } = {}): Totals {
-  const subtotal = round2(items.reduce((s, i) => s + i.quantity * i.unitPrice, 0));
-  const discountAmount = round2(subtotal * (discountPct / 100));
+  const safeItems = items.map((i) => ({ ...i, quantity: finite(i.quantity), unitPrice: finite(i.unitPrice) }));
+  const subtotal = round2(safeItems.reduce((s, i) => s + i.quantity * i.unitPrice, 0));
+  const discountAmount = round2(subtotal * (finite(discountPct) / 100));
   const taxable = Math.max(0, subtotal - discountAmount);
-  const t = computeDocTaxes(items, taxable, taxPreset, lang, customRate, opts.localRate || 0, opts.docVat);
-  const depositAmt = round2(t.total * (depositPct / 100));
+  const t = computeDocTaxes(safeItems, taxable, taxPreset, lang, finite(customRate), finite(opts.localRate), opts.docVat);
+  const depositAmt = round2(t.total * (finite(depositPct) / 100));
   return { subtotal, discountAmount, taxLines: t.lines, total: t.total, depositAmt, balance: round2(t.total - depositAmt) };
 }
 

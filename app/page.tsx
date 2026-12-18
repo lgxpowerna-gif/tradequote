@@ -23,6 +23,9 @@ import { ClientsPanel } from "@/components/ClientsPanel";
 import { CLIENTS_KEY, findClient, sanitizeClients, upsertClient, type SavedClient } from "@/lib/clients";
 import { LOGO_KEY, sanitizeLogo, type Logo } from "@/lib/logo";
 import { sanitizeFullDoc } from "@/lib/docs";
+import { SAMPLES, sampleById, type SampleId } from "@/lib/samples";
+import { pitch } from "@/lib/pitch";
+import { DecimalField } from "@/components/DecimalField";
 
 /** Default quote validity: 30 days (matches the default notes). */
 const in30 = () => { const d = new Date(); d.setDate(d.getDate() + 30); return localDate(d); };
@@ -42,7 +45,14 @@ type Item={id:number;description:string;quantity:number;unitPrice:number;vatRate
 type Saved=SavedDoc;
 const EMPTY_CLIENT={name:"",address:"",city:"",email:"",phone:""};
 const VIEWS:View[]=["app","history","clients","pricing"];
-const STATUS_COLORS:Record<DocStatus,string>={draft:"bg-slate-50 text-slate-700",sent:"bg-blue-50 text-blue-800",accepted:"bg-emerald-50 text-emerald-800",refused:"bg-red-50 text-red-700",paid:"bg-emerald-100 text-emerald-900"};
+const STATUS_COLORS:Record<DocStatus,string>={
+  draft:"bg-stone-100 text-stone-700 ring-stone-200",
+  sent:"bg-sky-50 text-sky-900 ring-sky-200",
+  accepted:"bg-emerald-50 text-emerald-900 ring-emerald-200",
+  invoiced:"bg-orange-50 text-orange-950 ring-orange-200",
+  refused:"bg-red-50 text-red-800 ring-red-200",
+  paid:"bg-emerald-100 text-emerald-950 ring-emerald-300",
+};
 const blankLine=()=>({id:Date.now(),description:"",quantity:1,unitPrice:0});
 const EMPTY_COMPANY={name:"",address:"",city:"",email:"",phone:"",bn:"",gst:"",qst:"",rbq:"",interac:"",pst:"",licence:"",regNo:"",vatNo:""};
 /** Stored business details: the region-specific fields are written only when filled, so a Québec profile is stored exactly as before. */
@@ -389,9 +399,10 @@ export default function Home(){
     newDoc(); setClient({name:c.name,address:c.address,city:c.city,email:c.email,phone:c.phone});
     setView("app"); window.scrollTo({top:0});
   };
-  const finishOnb=({done,template}:{done:boolean;template:string|null})=>{
+  const finishOnb=({done,template,sample}:{done:boolean;template:string|null;sample?:string|null})=>{
     try{localStorage.setItem(ONBOARDED_KEY,"1");}catch{}
     setOnb(false);
+    if(sample==="roofing"||sample==="plumbing"||sample==="electrical"){ loadSample(sample); return; }
     if(company.name.trim())setBizOpen(false);
     if(template)tpl(template); else if(done)flash(t.obDone);
   };
@@ -401,7 +412,7 @@ export default function Home(){
   const changePaidAt=(d:Saved,date:string)=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(date))setHistory(h=>setStatus(h,d.id,"paid",localDate(),date)); };
   const statusCtl=(d:Saved,prefix:"status"|"mstatus")=>{const st=statusOf(d); return(
     <div className="flex flex-col gap-1 items-start">
-      <select value={st} onChange={e=>changeStatus(d,e.target.value as DocStatus)} className={`text-xs border rounded-md px-1.5 py-1 font-medium ${STATUS_COLORS[st]}`} aria-label={`${t.status} ${d.number}`} data-testid={`${prefix}-${d.number}`}>
+      <select value={st} onChange={e=>changeStatus(d,e.target.value as DocStatus)} className={`text-xs border-0 ring-1 rounded-full px-2.5 py-1 font-semibold ${STATUS_COLORS[st]}`} aria-label={`${t.status} ${d.number}`} data-testid={`${prefix}-${d.number}`}>
         {statusesFor(d.type).map(x=><option key={x} value={x}>{SL[x]}</option>)}
       </select>
       {st==="paid"&&<label className="text-[10px] text-slate-500">{t.paidOn}<input type="date" value={d.paidAt||""} onChange={e=>changePaidAt(d,e.target.value)} className="block text-xs border rounded px-1 py-0.5" data-testid={`${prefix==="status"?"paid":"mpaid"}-${d.number}`}/></label>}
@@ -421,8 +432,32 @@ export default function Home(){
     if(p.subChanged){const sub=localStorage.getItem("tq_sub"); if(isValidSubscriptionId(sub)){setLegacyPro(false); checkSub(sub);}}
     flash(summary,4000);
   };
+  const clampPct=(raw:string)=>{ const n=Number(String(raw).replace(",",".")); return Number.isFinite(n)?Math.min(100,Math.max(0,n)):0; };
+  const lineAmt=(q:number,p:number)=>(Number.isFinite(q)?q:0)*(Number.isFinite(p)?p:0);
+  /** Loads a finished Québec example without touching a business profile that is already filled in. */
+  const loadSample=(id:SampleId)=>{
+    const s=sampleById(id); if(!s)return;
+    setDocType("quote"); setOpenedKey(null);
+    setClient({...s.client}); setJobSite(s.jobSite[lang]); setJobDate(""); setJobEndDate("");
+    setItems(s.items.map((it,i)=>({id:Date.now()+i,description:it.description[lang],quantity:it.quantity,unitPrice:it.unitPrice})));
+    setDiscountPct(0); setDepositPct(s.depositPct);
+    setMeta(m=>({...m,number:nextDocNumber(history,"quote",lang),date:m.date||localDate(),due:in30(),notes:s.notes[lang]}));
+    if(qc){
+      setCompany(c=>{
+        const next={...c};
+        (Object.keys(s.company) as (keyof typeof s.company)[]).forEach(k=>{ if(!String(c[k]||"").trim()) (next as Record<string,string>)[k]=s.company[k]; });
+        return next;
+      });
+      setBizOpen(false);
+    }
+    setView("app");
+    flash(pitch[lang].loaded, 6000);
+    window.scrollTo({top:0,behavior:"smooth"});
+  };
   const toInv=()=>{
     const ref=`${t.refQuote} ${meta.number}`;
+    const src=history.find(d=>d.type==="quote"&&docKey(d)===docKey({type:"quote",number:meta.number}));
+    if(src)setHistory(h=>setStatus(h,src.id,"invoiced",localDate()));
     setDocType("invoice"); setOpenedKey(null);
     // The quote's default terms ("Soumission valide 30 jours…") don't belong on an invoice.
     setMeta(m=>({...m,number:nextDocNumber(history,"invoice",lang),date:localDate(),due:"",notes:`${m.notes.trim()===NOTES[lang]||!m.notes.trim()?t.invoiceNotes:m.notes}\n${ref}`}));
@@ -439,26 +474,28 @@ export default function Home(){
   useEffect(()=>{ if(!ready||!meta.number)return; try{
     localStorage.setItem(DRAFT_KEY,JSON.stringify({type:docType,number:meta.number,date:meta.date,openedKey,doc:{client,jobSite,jobDate,jobEndDate,due:meta.due,notes:meta.notes,items:items.map(storeItem),taxPreset,customRate,discountPct,depositPct,...(taxPreset==="us-sales"&&localRate>0?{localRate}:{}),...(vat&&docVat?{docVat}:{})}}));
   }catch{} },[ready,docType,meta,openedKey,client,jobSite,jobDate,jobEndDate,items,taxPreset,customRate,discountPct,depositPct,localRate,docVat]); // eslint-disable-line react-hooks/exhaustive-deps
-  const inp="w-full border rounded-lg px-3 py-2 text-sm";
+  const inp="w-full border border-line rounded-lg px-3 py-2 text-sm bg-white";
+  const fresh=!client.name.trim()&&!jobSite.trim()&&items.every(i=>!i.description.trim());
+  const copy=pitch[lang];
 
   return(
     <div ref={shellRef} className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 cursor-pointer" onClick={()=>setView("app")}>
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-sm">T</div>
-            <div className="hidden sm:block"><div className="font-bold text-sm">{t.brand}</div><div className="text-[10px] text-slate-500">{plan==="pro"?t.pro:t.free}</div></div>
-          </div>
-          <nav className="hidden md:flex gap-1">
+      <header className="bg-white/95 backdrop-blur border-b border-line sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <button type="button" className="flex items-center gap-2.5 text-left" onClick={()=>setView("app")}>
+            <span className="w-8 h-8 rounded-md bg-spruce text-white flex items-center justify-center text-[11px] font-semibold tracking-tight">TQ</span>
+            <span className="hidden sm:block"><span className="block font-semibold text-sm leading-none tracking-tight">{t.brand}</span><span className="block text-[10px] text-slate-500 mt-1 uppercase tracking-wider">{plan==="pro"?t.pro:t.free}</span></span>
+          </button>
+          <nav className="hidden md:flex gap-1" aria-label="Navigation">
             {VIEWS.map(v=>(
-              <button key={v} onClick={()=>setView(v)} className={`px-3 py-1.5 rounded-lg text-sm font-medium ${view===v?"bg-slate-100":"text-slate-600 hover:bg-slate-50"}`}>
+              <button key={v} onClick={()=>setView(v)} className={`px-3 py-1.5 rounded-md text-sm font-medium ${view===v?"bg-stone-100 text-ink":"text-slate-600 hover:bg-stone-50"}`}>
                 {v==="app"?t.create:v==="history"?t.history:v==="clients"?t.clients:t.pricing}
               </button>
             ))}
           </nav>
           <div className="flex items-center gap-2">
-            <select value={lang} onChange={e=>switchLang(e.target.value as Lang,true)} className="text-xs border rounded-md px-2 py-1.5" aria-label="Langue / Language / 语言 / اللغة" data-testid="lang">{LANGS.map(l=><option key={l.code} value={l.code}>{l.label}</option>)}</select>
-            {plan==="free"?<button onClick={()=>setView("pricing")} className="bg-blue-600 text-white text-sm font-semibold px-3 py-1.5 rounded-lg">{t.upgrade}</button>
+            <select value={lang} onChange={e=>switchLang(e.target.value as Lang,true)} className="text-xs border border-line rounded-md px-2 py-1.5 bg-white" aria-label="Langue / Language / 语言 / اللغة" data-testid="lang">{LANGS.map(l=><option key={l.code} value={l.code}>{l.label}</option>)}</select>
+            {plan==="free"?<button onClick={()=>setView("pricing")} className="bg-spruce hover:bg-spruce-dark text-white text-sm font-semibold px-3 py-1.5 rounded-md">{t.upgrade}</button>
               :<span className="flex items-center gap-1.5">
                 <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-1 rounded-full font-medium">{t.pro}</span>
                 {showOffline&&<span className="text-xs bg-amber-100 text-amber-900 px-2 py-1 rounded-full font-semibold" data-testid="offline-status">{t.offlineStatus}</span>}
@@ -467,9 +504,9 @@ export default function Home(){
               </span>}
           </div>
         </div>
-        <nav className="md:hidden grid grid-cols-4 border-t text-xs" aria-label="Navigation">
+        <nav className="md:hidden grid grid-cols-4 border-t border-line text-xs" aria-label="Navigation">
           {VIEWS.map(v=>(
-            <button key={v} onClick={()=>{setView(v); window.scrollTo({top:0});}} className={`py-2.5 font-medium ${view===v?"text-blue-700 border-b-2 border-blue-600":"text-slate-600"}`} data-testid={`mnav-${v}`}>
+            <button key={v} onClick={()=>{setView(v); window.scrollTo({top:0});}} className={`py-2.5 font-medium ${view===v?"text-spruce border-b-2 border-spruce":"text-slate-600"}`} data-testid={`mnav-${v}`}>
               {v==="app"?t.create:v==="history"?t.history:v==="clients"?t.clients:t.pricing}
             </button>
           ))}
@@ -530,9 +567,13 @@ export default function Home(){
             <h2 className="text-2xl font-bold mb-6">{t.history}</h2>
             <div className="mb-6">
             {history.length===0?(
-              <div className="bg-white border rounded-2xl p-12 text-center text-slate-500">
-                <p className="mb-3">{t.noDocs}</p>
-                <button onClick={()=>setView("app")} className="text-blue-600 font-medium">{t.createFirst}</button>
+              <div className="bg-white border border-line rounded-2xl p-10 text-center">
+                <p className="text-slate-700 font-medium mb-1">{t.noDocs}</p>
+                <p className="text-sm text-slate-500 mb-4">{copy.sub}</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <button type="button" onClick={()=>loadSample("roofing")} className="bg-spruce text-white text-sm font-semibold px-4 py-2 rounded-lg">{copy.examples}</button>
+                  <button type="button" onClick={()=>setView("app")} className="border border-line text-sm font-medium px-4 py-2 rounded-lg">{t.createFirst}</button>
+                </div>
               </div>
             ):(
               <>
@@ -607,9 +648,22 @@ export default function Home(){
 
         {view==="app"&&(
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {plan==="free"&&<div className="lg:col-span-3 bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 text-sm text-blue-900 flex flex-wrap items-center justify-between gap-2">
-              <div><h1 className="text-sm font-normal">{t.hero}</h1><span className="block text-xs text-blue-800/80 mt-0.5" data-testid="also-avail"><strong>{t.madeFor}</strong> {t.alsoAvail}</span></div>
-              <a href={PRICING_HREF[lang]} className="text-blue-700 font-semibold hover:underline whitespace-nowrap">{t.seePricing} →</a>
+            {fresh&&<section className="lg:col-span-3 bg-white border border-line rounded-2xl p-5 sm:p-8 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-copper">{copy.kicker}</p>
+              <h1 className="mt-2 text-[1.65rem] sm:text-4xl font-semibold tracking-tight text-ink leading-tight max-w-2xl">{copy.title}</h1>
+              <p className="mt-3 text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed">{copy.sub}</p>
+              <p className="mt-4 text-sm text-slate-700 max-w-2xl border-l-2 border-copper pl-3 leading-relaxed">{copy.compare}</p>
+              <div className="mt-5 flex flex-wrap gap-2" data-testid="demo-samples">
+                {SAMPLES.map(s=>(
+                  <button key={s.id} type="button" onClick={()=>loadSample(s.id)} className="bg-spruce hover:bg-spruce-dark text-white text-sm font-semibold px-3.5 py-2 rounded-lg" data-testid={`demo-${s.id}`}>{s.label[lang]}</button>
+                ))}
+                <a href={PRICING_HREF[lang]} className="text-sm font-semibold text-spruce px-3 py-2">{t.seePricing} →</a>
+              </div>
+              <p className="mt-4 text-xs text-slate-500" data-testid="also-avail"><strong>{t.madeFor}</strong> {t.alsoAvail}</p>
+            </section>}
+            {!fresh&&plan==="free"&&<div className="lg:col-span-3 bg-white border border-line rounded-xl px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-2">
+              <div><h1 className="text-sm font-medium text-ink">{t.hero}</h1><span className="block text-xs text-slate-500 mt-0.5" data-testid="also-avail"><strong>{t.madeFor}</strong> {t.alsoAvail}</span></div>
+              <a href={PRICING_HREF[lang]} className="text-spruce font-semibold hover:underline whitespace-nowrap">{t.seePricing} →</a>
             </div>}
             {storageErr&&<div role="alert" className="lg:col-span-3 bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-sm text-red-800">⚠️ {t.storageFull}</div>}
             {reminder&&<div role="status" className="lg:col-span-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-2 text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2">
@@ -618,16 +672,24 @@ export default function Home(){
             </div>}
             <div className="lg:col-span-2 space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <button onClick={()=>switchType("quote")} className={`px-4 py-2 rounded-lg text-sm font-semibold ${docType==="quote"?"bg-blue-600 text-white":"bg-white border text-slate-600"}`}>{t.quote}</button>
-                <button onClick={()=>switchType("invoice")} className={`px-4 py-2 rounded-lg text-sm font-semibold ${docType==="invoice"?"bg-blue-600 text-white":"bg-white border text-slate-600"}`}>{t.invoice}</button>
-                <button onClick={newDoc} className="px-3 py-2 rounded-lg text-sm font-medium bg-white border text-slate-600 hover:bg-slate-50" data-testid="new-doc">{t.newDoc}</button>
-                {docType==="quote"&&<button onClick={toInv} className="sm:ml-auto text-sm text-blue-600 font-medium hover:underline px-1 py-2" data-testid="convert">{t.convert} →</button>}
-                {existing&&<span className="basis-full sm:basis-auto text-[11px] text-amber-800" data-testid="editing">✏️ {t.editing} {existing.number}</span>}
+                <div className="inline-flex rounded-lg border border-line bg-white p-0.5" role="group" aria-label={t.details}>
+                  <button type="button" onClick={()=>switchType("quote")} aria-pressed={docType==="quote"} className={`px-4 py-2 rounded-md text-sm font-semibold ${docType==="quote"?"bg-spruce text-white":"text-slate-600"}`}>{t.quote}</button>
+                  <button type="button" onClick={()=>switchType("invoice")} aria-pressed={docType==="invoice"} className={`px-4 py-2 rounded-md text-sm font-semibold ${docType==="invoice"?"bg-spruce text-white":"text-slate-600"}`}>{t.invoice}</button>
+                </div>
+                <button onClick={newDoc} className="px-3 py-2 rounded-lg text-sm font-medium bg-white border border-line text-slate-600 hover:bg-stone-50" data-testid="new-doc">{t.newDoc}</button>
+                {docType==="quote"&&<button onClick={toInv} className="sm:ml-auto text-sm text-spruce font-semibold hover:underline px-1 py-2" data-testid="convert">{t.convert} →</button>}
+                {existing&&<span className={`basis-full sm:basis-auto text-[11px] font-semibold rounded-full px-2.5 py-1 ring-1 ${STATUS_COLORS[statusOf(existing)]}`} data-testid="editing">{STATUS_LABELS[lang][statusOf(existing)]} · {existing.number}</span>}
               </div>
-              <div className="bg-white border rounded-xl p-4">
-                <div className="text-sm font-semibold mb-2">{t.templates}</div>
+              <div className="bg-white border border-line rounded-xl p-4">
+                {!fresh&&<>
+                <div className="text-sm font-semibold mb-2">{copy.examples}</div>
+                <div className="flex flex-wrap gap-2 mb-3">{SAMPLES.map(s=>(
+                  <button key={s.id} type="button" onClick={()=>loadSample(s.id)} className="text-xs font-semibold border border-spruce/30 bg-spruce-soft text-spruce hover:bg-spruce hover:text-white rounded-full px-3 py-1.5" data-testid={`sample-${s.id}`}>{s.label[lang]}</button>
+                ))}</div>
+                </>}
+                <div className="text-[11px] uppercase tracking-wide text-slate-400 font-semibold mb-2">{t.templates}</div>
                 <div className="flex flex-wrap gap-2">{TEMPLATES.map(x=>(
-                  <button key={x.id} onClick={()=>tpl(x.id)} className="text-xs border hover:border-blue-400 hover:bg-blue-50 rounded-lg px-3 py-1.5">{x.label[lang]}</button>
+                  <button key={x.id} onClick={()=>tpl(x.id)} className="text-xs border border-line hover:border-spruce/40 hover:bg-spruce-soft rounded-lg px-3 py-1.5">{x.label[lang]}</button>
                 ))}</div>
               </div>
               <div className="grid sm:grid-cols-2 gap-4">
@@ -641,7 +703,7 @@ export default function Home(){
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       {logo&&<img src={logo.dataUrl} alt="" className="h-10 max-w-[6rem] object-contain"/>}
                       <div className="min-w-0"><div className="font-medium text-slate-800 truncate">{company.name}</div>
-                      <div className="text-xs text-slate-500 truncate">{[company.city,qc?(rbqOk?rbqLine(company.rbq,lang):""):company.licence,company.phone].filter(Boolean).join(" · ")}</div></div>
+                      <div className="text-xs text-slate-500">{[company.city,qc?(rbqOk?rbqLine(company.rbq,lang):""):company.licence,company.phone].filter(Boolean).join(" · ")}</div></div>
                     </div>
                   ):(<>
                   <div className="rounded-lg bg-slate-50 border p-2">
@@ -707,54 +769,64 @@ export default function Home(){
                   <span>⚠️ {zeroNow.length} {t.zeroWarn}</span>
                   <button type="button" onClick={removeZero} className="font-semibold underline py-1" data-testid="zero-remove">{t.zeroRemove}</button>
                 </div>}
-                <div className="space-y-3 sm:space-y-2">{items.map(item=>(
-                  <div key={item.id} className="grid grid-cols-[4.5rem_1fr_auto_auto] sm:flex gap-2 items-center border-b sm:border-0 pb-3 sm:pb-0" data-testid="line">
-                    <input placeholder={t.description} value={item.description} onChange={e=>upd(item.id,"description",e.target.value)} className={`col-span-4 sm:flex-1 ${inp}`} data-testid="line-desc"/>
-                    {vat&&preset?.vat&&<label className="col-span-4 sm:contents"><span className="sm:hidden text-[10px] text-slate-400 block">{t.vatCol}</span>
-                    <select value={lineVatRate(taxPreset,item.vatRate,docVat)} onChange={e=>upd(item.id,"vatRate",+e.target.value)} className="w-full sm:w-24 border rounded-lg px-2 py-2 text-sm bg-white" aria-label={t.vatCol} data-testid="line-vat">
+                <div className="space-y-3 sm:space-y-2">{items.map(item=>{
+                  const amt=lineAmt(item.quantity,item.unitPrice);
+                  const empty=!item.description.trim()&&amt===0;
+                  return (
+                  <div key={item.id} className="sm:flex gap-2 items-end border-b border-line/80 sm:border-0 pb-3 sm:pb-0" data-testid="line">
+                    <input placeholder={t.description} value={item.description} onChange={e=>upd(item.id,"description",e.target.value)} className={`w-full sm:flex-1 mb-2 sm:mb-0 ${inp}`} data-testid="line-desc"/>
+                    {vat&&preset?.vat&&<label className="block sm:contents mb-2 sm:mb-0"><span className="sm:hidden text-[10px] uppercase tracking-wide text-slate-400">{t.vatCol}</span>
+                    <select value={lineVatRate(taxPreset,item.vatRate,docVat)} onChange={e=>upd(item.id,"vatRate",+e.target.value)} className="w-full sm:w-24 border border-line rounded-lg px-2 py-2 text-sm bg-white" aria-label={t.vatCol} data-testid="line-vat">
                       {preset.vat.rates.map(r=><option key={r} value={r}>{formatRate(r,lang)}</option>)}
                     </select></label>}
-                    <label className="sm:contents"><span className="sm:hidden text-[10px] text-slate-400 block">{t.qty}</span>
-                    <input type="number" inputMode="decimal" min={0} step={0.01} value={item.quantity||""} placeholder="0" onChange={e=>upd(item.id,"quantity",+e.target.value||0)} className="w-full sm:w-20 border rounded-lg px-3 py-2 text-sm" data-testid="line-qty"/></label>
-                    <label className="sm:contents"><span className="sm:hidden text-[10px] text-slate-400 block">{t.rate}</span>
-                    <input type="number" inputMode="decimal" min={0} step={0.01} value={item.unitPrice||""} placeholder="0,00" onChange={e=>upd(item.id,"unitPrice",+e.target.value||0)} className="w-full sm:w-28 border rounded-lg px-3 py-2 text-sm" data-testid="line-price"/></label>
-                    <div className={`self-end sm:self-auto pb-2 sm:pb-0 w-20 sm:w-24 text-right text-sm font-medium ${item.description.trim()&&item.quantity*item.unitPrice===0?"text-amber-600":""}`}>{money(item.quantity*item.unitPrice)}</div>
-                    <button type="button" onClick={()=>rm(item.id)} className="self-end sm:self-auto h-9 w-9 sm:h-auto sm:w-5 flex items-center justify-center rounded-lg border sm:border-0 text-slate-500 sm:text-slate-400 hover:text-red-600 hover:border-red-300" aria-label={t.removeLine} title={t.removeLine} data-testid="line-remove">✕</button>
+                    <div className="grid grid-cols-[1fr_1fr_auto_auto] sm:contents gap-2 items-end">
+                    <DecimalField label={t.qty} value={item.quantity} onChange={n=>upd(item.id,"quantity",n)} className={`w-full sm:w-20 ${inp}`} testId="line-qty"/>
+                    <DecimalField label={t.rate} value={item.unitPrice} onChange={n=>upd(item.id,"unitPrice",n)} className={`w-full sm:w-28 ${inp}`} testId="line-price"/>
+                    <div className={`pb-2 sm:pb-0 w-20 sm:w-24 text-right text-sm font-medium tabular-nums ${item.description.trim()&&amt===0?"text-amber-700":"text-ink"}`}>{empty?"—":money(amt)}</div>
+                    <button type="button" onClick={()=>rm(item.id)} className="h-10 w-10 sm:h-9 sm:w-9 flex items-center justify-center rounded-lg border border-line text-slate-500 hover:text-red-700 hover:border-red-300" aria-label={t.removeLine} title={t.removeLine} data-testid="line-remove">✕</button>
+                    </div>
                   </div>
-                ))}</div>
+                );})}</div>
                 <button onClick={add} className="mt-3 text-sm text-blue-600 font-medium">{t.addItem}</button>
               </div>
               <div className="bg-white border rounded-xl p-4">
                 <div className="font-semibold text-sm mb-2">{t.notes}</div>
-                <textarea rows={2} data-testid="notes" value={meta.notes} onChange={e=>setMeta({...meta,notes:e.target.value})} className="w-full border rounded-lg px-3 py-2 text-sm resize-none"/>
+                <textarea rows={4} data-testid="notes" value={meta.notes} onChange={e=>setMeta({...meta,notes:e.target.value})} className="w-full border border-line rounded-lg px-3 py-2 text-sm"/>
               </div>
             </div>
             <div className="space-y-4">
-              <div className="bg-white border rounded-xl shadow-sm sticky top-20 overflow-hidden">
-                <div className="bg-slate-800 text-white px-4 py-2 text-xs font-medium flex justify-between">
-                  {toast?<span role="status" className="hidden lg:inline text-emerald-300" data-testid="toast-inline">{toast}</span>:null}
-                  <span className={toast?"lg:hidden":""}>{t.preview}</span><span className={`opacity-70 ${toast?"lg:hidden":""}`}>{meta.number}</span>
+              <div className="bg-white border border-line rounded-xl shadow-sm sticky top-20 overflow-hidden">
+                {toast&&<div role="status" className="hidden lg:block bg-spruce text-white px-4 py-2 text-xs font-medium" data-testid="toast-inline">{toast}</div>}
+                <div className="bg-ink text-white px-4 py-2 text-xs font-medium flex justify-between">
+                  <span>{t.preview}</span><span className="opacity-70">{meta.number}</span>
                 </div>
                 <div className="p-4 text-sm space-y-3">
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3 border-b border-line pb-3">
                     <div>
-                      <div className="font-bold text-blue-600 text-base">{docType==="quote"?MSG[lang].quoteT:MSG[lang].invT}</div>
-                      <div className="text-xs text-slate-500">{formatDate(meta.date,region)}</div>
+                      <div className="font-semibold tracking-tight text-spruce text-base">{docType==="quote"?MSG[lang].quoteT:MSG[lang].invT}</div>
+                      <div className="text-xs text-slate-500">{formatDate(meta.date,region)}{meta.due?` · ${docType==="quote"?t.validQuote:t.dueInvoice} ${formatDate(meta.due,region)}`:""}</div>
                     </div>
-                    <div className="text-right text-xs"><div className="font-semibold">{company.name||MSG[lang].yourBiz}</div><div className="text-slate-500">{company.city}</div>{qc?rbqOk&&<div className="font-semibold text-slate-800">{rbqLine(company.rbq,lang)}</div>:company.licence&&<div className="text-slate-600">{company.licence}</div>}</div>
+                    <div className="text-right text-xs min-w-0"><div className="font-semibold truncate">{company.name||MSG[lang].yourBiz}</div><div className="text-slate-500 truncate">{company.city}</div>{qc?rbqOk&&<div className="font-semibold text-ink">{rbqLine(company.rbq,lang)}</div>:company.licence&&<div className="text-slate-600 truncate">{company.licence}</div>}</div>
                   </div>
-                  <div><div className="text-[10px] uppercase text-slate-400 font-semibold">{t.client}</div><div className="font-medium">{client.name||"—"}</div></div>
-                  <div className="border-t pt-2 space-y-1 text-xs">
+                  <div><div className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold">{t.client}</div><div className="font-medium">{client.name||"—"}</div>{jobSite&&<div className="text-xs text-slate-500 truncate">{jobSite}</div>}</div>
+                  {printableItems(items).length>0&&<ul className="text-xs space-y-1 border-t border-line pt-2">
+                    {printableItems(items).slice(0,4).map((it,i)=>(
+                      <li key={i} className="flex justify-between gap-3"><span className="truncate text-slate-600">{it.description||"—"}</span><span className="tabular-nums shrink-0">{money(lineAmt(it.quantity,it.unitPrice))}</span></li>
+                    ))}
+                    {printableItems(items).length>4&&<li className="text-slate-400">+ {printableItems(items).length-4}</li>}
+                  </ul>}
+                  {printableItems(items).length===0&&<p className="text-xs text-slate-500 border-t border-line pt-2 leading-relaxed">{copy.emptyPreview}</p>}
+                  {printableItems(items).length>0&&<div className="border-t border-line pt-2 space-y-1 text-xs">
                     <div className="flex justify-between"><span>{vat?t.subtotalHT:t.subtotal}</span><span>{money(subtotal)}</span></div>
                     {discountPct>0&&<div className="flex justify-between text-emerald-600"><span>{t.discount} ({discountPct}%)</span><span>-{money(discAmt)}</span></div>}
                     {taxes.lines.map(l=><div key={`${l.code}-${l.rate}`} className="flex justify-between" data-testid="tax-line"><span>{l.label} ({formatRate(l.rate,lang)})</span><span>{money(l.amount)}</span></div>)}
-                    <div className="flex justify-between font-bold text-blue-700 text-sm pt-1 border-t" data-testid="preview-total"><span>{vat?t.totalTTC:t.total}</span><span>{money(total)}</span></div>
+                    <div className="flex justify-between font-semibold text-spruce text-sm pt-1 border-t border-line" data-testid="preview-total"><span>{vat?t.totalTTC:t.total}</span><span className="tabular-nums">{money(total)}</span></div>
                     {preset?.mention&&<div className="text-[11px] font-semibold text-slate-700" data-testid="tax-mention" dir="ltr">{preset.mention[lang]??preset.mention.en}</div>}
                     {depositPct>0&&(<>
                       <div className="flex justify-between text-slate-600"><span>{t.depositAmt}</span><span>{money(depAmt)}</span></div>
                       <div className="flex justify-between font-semibold"><span>{t.balance}</span><span>{money(balance)}</span></div>
                     </>)}
-                  </div>
+                  </div>}
                 </div>
                 <div className="border-t p-4 space-y-3">
                   <div>
@@ -778,20 +850,20 @@ export default function Home(){
                   </div>
                   <div>
                     <label className="text-xs text-slate-500 block mb-1">{t.discount}</label>
-                    <input type="number" min={0} max={100} step={0.1} value={discountPct} onChange={e=>setDiscountPct(+e.target.value||0)} className={inp}/>
+                    <input type="number" inputMode="decimal" min={0} max={100} step={0.1} value={discountPct} onChange={e=>setDiscountPct(clampPct(e.target.value))} className={inp}/>
                   </div>
                   <div>
                     <label className="text-xs text-slate-500 block mb-1">{t.deposit}</label>
                     <div className="flex gap-1 mb-1">{[0,30,50].map(v=>(
                       <button key={v} type="button" onClick={()=>setDepositPct(v)} className={`flex-1 text-xs py-1 rounded border ${depositPct===v?"bg-blue-600 text-white border-blue-600":"bg-white text-slate-600"}`}>{v}%</button>
                     ))}</div>
-                    <input type="number" min={0} max={100} value={depositPct} onChange={e=>setDepositPct(+e.target.value||0)} className={inp}/>
+                    <input type="number" inputMode="decimal" min={0} max={100} value={depositPct} onChange={e=>setDepositPct(clampPct(e.target.value))} className={inp}/>
                   </div>
                   {plan==="free"&&<div className="text-xs text-center text-slate-500 bg-slate-50 rounded py-1">{count}/{FREE_LIMIT} {t.used}</div>}
-                  <button onClick={download} className={`w-full py-3 rounded-xl font-semibold text-white ${limited&&!existing?"bg-amber-500":"bg-blue-600 hover:bg-blue-700"}`} data-testid="download">
+                  <button onClick={download} className={`w-full py-3 rounded-xl font-semibold text-white ${limited&&!existing?"bg-amber-600":"bg-spruce hover:bg-spruce-dark"}`} data-testid="download">
                     {limited&&!existing?t.upgrade:t.download}
                   </button>
-                  <button onClick={share} className="w-full py-2.5 rounded-xl font-semibold border border-blue-600 text-blue-700 hover:bg-blue-50" data-testid="share">📤 {t.share}</button>
+                  <button onClick={share} className="w-full py-2.5 rounded-xl font-semibold border border-spruce text-spruce hover:bg-spruce-soft" data-testid="share">📤 {t.share}</button>
                   <p className="text-[11px] text-center text-slate-400 -mt-1">{t.shareHint}</p>
                   {plan==="free"&&<p className="text-[11px] text-center text-slate-400">{t.watermark}</p>}
                   <div className="border-t pt-3">
@@ -812,10 +884,10 @@ export default function Home(){
       {view==="app"&&<div className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t px-4 py-2" data-testid="mobile-bar">
         {toast&&<div role="status" className="bg-slate-900 text-white rounded-lg px-3 py-2 text-xs font-medium mb-2" data-testid="toast-bar">{toast}</div>}
         <div className="flex items-center justify-between gap-3">
-        <div className="text-sm"><div className="text-[10px] text-slate-500 uppercase">{t.total}</div><div className="font-bold text-blue-700">{money(total)}</div></div>
+        <div className="text-sm"><div className="text-[10px] text-slate-500 uppercase tracking-wide">{t.total}</div><div className="font-semibold text-spruce tabular-nums">{printableItems(items).length?money(total):"—"}</div></div>
         <div className="flex gap-2">
-          <button onClick={share} className="border border-blue-600 text-blue-700 rounded-lg px-3 py-2 text-sm font-semibold" aria-label={t.share} data-testid="mbar-share">📤</button>
-          <button onClick={download} data-testid="mbar-download" className={`rounded-lg px-4 py-2 text-sm font-semibold text-white ${limited&&!existing?"bg-amber-500":"bg-blue-600"}`}>{limited&&!existing?t.upgrade:t.download}</button>
+          <button onClick={share} className="border border-spruce text-spruce rounded-lg px-3 py-2 text-sm font-semibold" aria-label={t.share} data-testid="mbar-share">📤</button>
+          <button onClick={download} data-testid="mbar-download" className={`rounded-lg px-4 py-2 text-sm font-semibold text-white ${limited&&!existing?"bg-amber-600":"bg-spruce"}`}>{limited&&!existing?t.upgrade:t.download}</button>
         </div>
         </div>
       </div>}
@@ -843,7 +915,7 @@ export default function Home(){
           <button type="button" onClick={()=>setShareHelp(null)} className="w-full bg-blue-600 text-white py-3 rounded-xl font-semibold" data-testid="share-help-ok">{t.shareOk}</button>
         </div>
       </div>}
-      {onb&&view==="app"&&!locked&&<Onboarding t={t} lang={lang} region={region} onRegion={changeRegion} onLang={l=>switchLang(l,true)} biz={company} onBiz={b=>setCompany(c=>({...c,...b}))} logo={logo} onLogo={l=>setLogo(l)} onClose={finishOnb}/>}
+      {onb&&view==="app"&&!locked&&<Onboarding t={t} lang={lang} region={region} onRegion={changeRegion} onLang={l=>switchLang(l,true)} biz={company} onBiz={b=>setCompany(c=>({...c,...b}))} logo={logo} onLogo={l=>setLogo(l)} onClose={finishOnb} demos={SAMPLES.map(s=>({id:s.id,label:s.label[lang]}))}/>}
       {locked&&<OfflineLock title={t.offlineLockedTitle} body={t.offlineLockedBody}/>}
       <footer className={`border-t mt-12 py-8 text-center text-sm text-slate-500 ${view==="app"?"pb-24 lg:pb-8":toast?"pb-24":""}`}>
         <p className="font-medium text-slate-700">{t.brand}</p>

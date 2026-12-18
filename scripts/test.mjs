@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "libtest-"));
+fs.symlinkSync(path.join(root, "node_modules"), path.join(tmp, "node_modules"), "dir");
 async function load(rel) {
   const src = fs.readFileSync(path.join(root, rel), "utf8");
   const out = ts.transpileModule(src, {
@@ -282,6 +283,12 @@ const full = (over = {}) => {
 };
 const fdoc = (id, number, date, type = "invoice", over) => { const d = full(over); return { id, type, number, clientName: d.client.name, total: d.total, date, doc: d }; };
 console.log("full documents / backup v2");
+await test("computeTotals treats NaN quantities as zero", () => {
+  const t = docsLib.computeTotals([{ description: "a", quantity: NaN, unitPrice: 10 }, { description: "b", quantity: 2, unitPrice: undefined }], 0, "gst-qst-qc", 0, 0, "fr");
+  assert.equal(t.subtotal, 0);
+  assert.equal(t.total, 0);
+  assert.ok(t.taxLines.every((l) => Number.isFinite(l.amount)));
+});
 await test("computeTotals: TPS/TVQ on 2 315 $ with 10 % discount and 30 % deposit", () => {
   const t = docsLib.computeTotals([{ description: "a", quantity: 1, unitPrice: 2315 }], 10, "gst-qst-qc", 0, 30, "fr");
   assert.equal(t.subtotal, 2315); assert.equal(t.discountAmount, 231.5);
@@ -478,12 +485,15 @@ await test("printableItems drops empty 0 $ lines only; zeroLines finds described
   assert.deepEqual(docsLib.zeroLines([{ description: "x", quantity: 1, unitPrice: 0.001 }]).length, 1);
 });
 await test("statuses per type, labels, default 'sent' for old entries", () => {
-  assert.deepEqual(statusLib.statusesFor("quote"), ["draft", "sent", "accepted", "refused"]);
+  assert.deepEqual(statusLib.statusesFor("quote"), ["draft", "sent", "accepted", "invoiced", "refused"]);
   assert.deepEqual(statusLib.statusesFor("invoice"), ["sent", "paid"]);
   assert.equal(statusLib.statusOf({ type: "quote" }), "sent");
   assert.equal(statusLib.statusOf({ type: "invoice", status: "accepted" }), "sent");
   assert.equal(statusLib.statusOf({ type: "quote", status: "refused" }), "refused");
   assert.equal(statusLib.STATUS_LABELS.fr.accepted, "Acceptée"); assert.equal(statusLib.STATUS_LABELS.fr.paid, "Payée");
+  assert.equal(statusLib.STATUS_LABELS.fr.invoiced, "Facturée");
+  assert.equal(statusLib.isStatusFor("quote", "invoiced"), true);
+  assert.equal(statusLib.isStatusFor("invoice", "invoiced"), false);
 });
 await test("statusAfterSave: new quote downloaded = draft, shared = sent, existing kept", () => {
   assert.equal(statusLib.statusAfterSave(undefined, "quote", "download"), "draft");
@@ -678,6 +688,11 @@ await test("formatDate / formatMoney per region (Québec unchanged)", () => {
   assert.equal(qc, new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(1234.5));
   assert.match(regionLib.formatMoney(1234.5, { country: "FR", sub: "" }, "fr"), /€/);
   assert.match(regionLib.formatMoney(1234.5, { country: "US", sub: "NY" }, "en"), /^\$1,234\.50$/);
+  const zero = regionLib.formatMoney(0, regionLib.DEFAULT_REGION, "fr");
+  for (const bad of [NaN, undefined, null, Infinity]) assert.equal(regionLib.formatMoney(bad, regionLib.DEFAULT_REGION, "fr"), zero);
+  assert.equal(regionLib.formatDate("", regionLib.DEFAULT_REGION), "");
+  assert.equal(regionLib.formatDate("null", regionLib.DEFAULT_REGION), "");
+  assert.equal(regionLib.formatDate("not-a-date", { country: "US", sub: "NY" }), "");
 });
 await test("bizFields / registrationLines: Québec identical to before, RBQ only in Québec", () => {
   assert.deepEqual(regionLib.bizFields(regionLib.DEFAULT_REGION, "fr").map((f) => f.key), ["bn", "gst", "qst", "rbq", "interac"]);
@@ -870,5 +885,57 @@ await test("offline mode is listed on the paid plan in every language", () => {
   assert.equal(pricing.match(/export const PRICE_YEARLY = (\d+)/)[1], "190");
 });
 
+console.log("pdf / sample quotes");
+await load("lib/rbq.ts");
+await load("lib/logo.ts");
+const pdfLib = await load("lib/pdf.ts");
+const samples = await load("lib/samples.ts");
+const pdfText = (doc) => Buffer.from(doc.output("arraybuffer")).toString("latin1");
+const labels = { description: "Description", qty: "Qté", rate: "Prix unitaire", subtotal: "Sous-total", total: "Total", depositAmt: "Montant acompte", balance: "Solde dû", discount: "Remise" };
+await test("roofing sample: TPS 5 % and TVQ 9,975 % on a real total, PDF names the document", () => {
+  const s = samples.sampleById("roofing");
+  const items = s.items.map((it) => ({ description: it.description.fr, quantity: it.quantity, unitPrice: it.unitPrice }));
+  const totals = docsLib.computeTotals(items, 0, "gst-qst-qc", 0, s.depositPct, "fr");
+  assert.equal(totals.subtotal, 8819);
+  assert.deepEqual(totals.taxLines.map((l) => [l.label, l.amount]), [["TPS", 440.95], ["TVQ", 879.7]]);
+  assert.equal(totals.total, 10139.65);
+  const doc = pdfLib.buildTradeQuotePDF({
+    docType: "quote", lang: "fr", plan: "pro",
+    meta: { number: "S-2026-0007", date: "2026-12-18", due: "2027-01-17", notes: s.notes.fr },
+    company: s.company, client: s.client, jobSite: s.jobSite.fr, items,
+    subtotal: totals.subtotal, discountPct: 0, discountAmount: totals.discountAmount,
+    taxLines: totals.taxLines, total: totals.total, depositPct: s.depositPct,
+    depositAmt: totals.depositAmt, balance: totals.balance, labels,
+    region: { country: "CA", sub: "QC" }, taxPreset: "gst-qst-qc",
+  });
+  const raw = pdfText(doc);
+  for (const word of ["SOUMISSION", "Licence RBQ", "Acceptation", "NEQ", "TPS", "TVQ", "S-2026-0007"]) assert.ok(raw.includes(word), word);
+  assert.equal(raw.includes("NaN"), false);
+  assert.equal(raw.includes("$null"), false);
+  assert.equal(/\bundefined\b/.test(raw), false);
+  assert.equal(doc.getNumberOfPages() >= 1, true);
+});
+await test("a long invoice paginates and does not print NaN", () => {
+  const items = Array.from({ length: 36 }, (_, i) => ({ description: `Travaux ${i + 1} — description assez longue pour occuper la largeur de la colonne`, quantity: i === 3 ? NaN : 2, unitPrice: 48.5 }));
+  const totals = docsLib.computeTotals(items, 0, "gst-qst-qc", 0, 0, "fr");
+  assert.ok(Number.isFinite(totals.total));
+  const doc = pdfLib.buildTradeQuotePDF({
+    docType: "invoice", lang: "fr", plan: "free",
+    meta: { number: "F-2026-0003", date: "2026-12-18", due: "2027-01-02", notes: "Paiement à la réception de la facture, par virement Interac. ".repeat(12) },
+    company: { name: "Électricité Rive-Nord inc.", address: "16 avenue du Parc", city: "Blainville (Québec)  J7C 3K8", email: "a@example.com", phone: "450 555-0100", bn: "1145678901", gst: "123456789 RT0001", qst: "1234567890 TQ0001", rbq: "5678-1234-01", interac: "paiements@example.com" },
+    client: { name: "Sophie Lavoie", address: "16, avenue du Parc", city: "Blainville", email: "c@example.com", phone: "450 555-0160" },
+    jobSite: "16, avenue du Parc, Blainville", items,
+    subtotal: totals.subtotal, discountPct: 0, discountAmount: 0, taxLines: totals.taxLines,
+    total: totals.total, depositPct: 0, depositAmt: 0, balance: totals.total, labels,
+    region: { country: "CA", sub: "QC" }, taxPreset: "gst-qst-qc",
+  });
+  assert.ok(doc.getNumberOfPages() >= 2, `pages=${doc.getNumberOfPages()}`);
+  const raw = pdfText(doc);
+  assert.equal(raw.includes("NaN"), false);
+  assert.ok(raw.includes("FACTURE"));
+  assert.ok(raw.includes("TRADEQUOTE GRATUIT"));
+});
+
+try { fs.unlinkSync(path.join(tmp, "node_modules")); } catch {}
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(process.exitCode ? "FAILED" : `\n${passed} tests passed`);

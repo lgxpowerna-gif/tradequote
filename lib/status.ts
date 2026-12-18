@@ -1,22 +1,22 @@
 /**
  * Document status shown in the history ("Historique"): pure helpers, unit-tested in scripts/test.mjs.
- * Quotes: Brouillon / Envoyée / Acceptée / Refusée. Invoices: Envoyée / Payée (with the payment date).
+ * Quotes: Brouillon / Envoyée / Acceptée / Facturée / Refusée. Invoices: Envoyée / Payée (with the payment date).
  * Stored on each history entry (`status`, `paidAt`) and in the JSON backup since v4. Entries saved by
  * older versions have no status: they are shown as "Envoyée" (they were downloaded or shared).
  */
 import type { DocStatus, DocType, SavedDoc } from "./docs";
 
 export type { DocStatus };
-export const QUOTE_STATUSES: DocStatus[] = ["draft", "sent", "accepted", "refused"];
+export const QUOTE_STATUSES: DocStatus[] = ["draft", "sent", "accepted", "invoiced", "refused"];
 export const INVOICE_STATUSES: DocStatus[] = ["sent", "paid"];
 export const statusesFor = (type: DocType): DocStatus[] => (type === "quote" ? QUOTE_STATUSES : INVOICE_STATUSES);
 export const isStatusFor = (type: DocType, s: unknown): s is DocStatus => typeof s === "string" && (statusesFor(type) as string[]).includes(s);
 
 export const STATUS_LABELS: Record<"fr" | "en" | "zh" | "ar", Record<DocStatus, string>> = {
-  fr: { draft: "Brouillon", sent: "Envoyée", accepted: "Acceptée", refused: "Refusée", paid: "Payée" },
-  en: { draft: "Draft", sent: "Sent", accepted: "Accepted", refused: "Declined", paid: "Paid" },
-  zh: { draft: "草稿", sent: "已发送", accepted: "已接受", refused: "已拒绝", paid: "已付款" },
-  ar: { draft: "مسودة", sent: "مُرسل", accepted: "مقبول", refused: "مرفوض", paid: "مدفوع" },
+  fr: { draft: "Brouillon", sent: "Envoyée", accepted: "Acceptée", invoiced: "Facturée", refused: "Refusée", paid: "Payée" },
+  en: { draft: "Draft", sent: "Sent", accepted: "Accepted", invoiced: "Invoiced", refused: "Declined", paid: "Paid" },
+  zh: { draft: "草稿", sent: "已发送", accepted: "已接受", invoiced: "已开票", refused: "已拒绝", paid: "已付款" },
+  ar: { draft: "مسودة", sent: "مُرسل", accepted: "مقبول", invoiced: "مفوترة", refused: "مرفوض", paid: "مدفوع" },
 };
 
 /** Status of an entry (default "sent" for entries without one). */
@@ -47,7 +47,7 @@ export function setStatus(history: SavedDoc[], id: string, status: DocStatus, to
 }
 
 export type StatusFilter = "all" | "quote" | "invoice" | `${DocType}:${DocStatus}`;
-export const STATUS_FILTERS: StatusFilter[] = ["all", "quote:draft", "quote:sent", "quote:accepted", "quote:refused", "invoice:sent", "invoice:paid"];
+export const STATUS_FILTERS: StatusFilter[] = ["all", "quote:draft", "quote:sent", "quote:accepted", "quote:invoiced", "quote:refused", "invoice:sent", "invoice:paid"];
 export function matchesFilter(d: Pick<SavedDoc, "type" | "status">, f: StatusFilter): boolean {
   if (f === "all") return true;
   if (f === "quote" || f === "invoice") return d.type === f;
