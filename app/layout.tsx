@@ -1,13 +1,21 @@
 import type { Metadata, Viewport } from "next";
+import { Source_Sans_3 } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
+
+const sans = Source_Sans_3({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+  variable: "--font-sans",
+});
 
 const siteUrl = "https://tradequote.faitle.net";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#2563eb",
+  themeColor: "#0f4c3a",
 };
 
 export const metadata: Metadata = {
@@ -89,14 +97,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="fr-CA">
+    <html lang="fr-CA" className={sans.variable}>
       <head>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>
-      <body>
+      <body className={`${sans.className} font-sans`}>
         {children}
         <Script src="/_vercel/insights/script.js" strategy="afterInteractive" />
       </body>

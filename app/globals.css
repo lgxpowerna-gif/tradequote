@@ -2,13 +2,55 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ink: #17211c;
+  --paper: #f4f1ea;
+  --line: #e4ddd2;
+  --spruce: #0f4c3a;
+  color-scheme: light;
+}
+
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  background: var(--paper);
+  color: var(--ink);
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+/* Phones: 16px fields so iOS does not zoom the page on focus. */
+@media (max-width: 639px) {
+  input, select, textarea { font-size: 16px; }
 }
 
 input:focus, select:focus, textarea:focus {
-  @apply outline-none ring-2 ring-blue-500/30 border-blue-500;
+  outline: none;
+  border-color: var(--spruce);
+  box-shadow: 0 0 0 3px rgba(15, 76, 58, 0.16);
 }
+
+button { transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
+
+/* Existing blue utilities follow the spruce palette, so older screens match the new chrome. */
+.bg-blue-600 { background-color: #0f4c3a; }
+.hover\:bg-blue-700:hover { background-color: #0b3a2c; }
+.bg-blue-500\/40 { background-color: rgba(15, 76, 58, 0.55); }
+.text-blue-600 { color: #0f4c3a; }
+.text-blue-700 { color: #0e4636; }
+.text-blue-800 { color: #14352b; }
+.text-blue-900 { color: #14352b; }
+.bg-blue-50 { background-color: #f3f8f5; }
+.border-blue-600 { border-color: #0f4c3a; }
+.border-blue-100 { border-color: #d5e8df; }
+.border-blue-200 { border-color: #c5ddd2; }
+.text-blue-100 { color: #d7ebe3; }
+.text-blue-200 { color: #b7d4c8; }
+.bg-indigo-600 { background-color: #1a5c46; }
+.hover\:bg-indigo-700:hover { background-color: #0f4c3a; }
+.from-blue-600 {
+  --tw-gradient-from: #0f4c3a var(--tw-gradient-from-position);
+  --tw-gradient-to: rgb(15 76 58 / 0) var(--tw-gradient-to-position);
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+.to-indigo-700 { --tw-gradient-to: #0b3a2c var(--tw-gradient-to-position); }
 
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }

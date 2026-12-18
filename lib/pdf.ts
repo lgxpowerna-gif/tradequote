@@ -1,5 +1,11 @@
 import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
+import autoTableMod from "jspdf-autotable";
+
+/** Webpack hands over the function; Node's CJS interop hands over `{ default: fn }`. */
+const autoTable: (doc: jsPDF, options: Record<string, unknown>) => void =
+  typeof autoTableMod === "function"
+    ? autoTableMod
+    : (autoTableMod as { default: (doc: jsPDF, options: Record<string, unknown>) => void }).default;
 import { formatRate, lineVatRate, presetOf, type TaxLine } from "./tax";
 import { DEFAULT_REGION, formatDate, formatMoney as regionMoney, isQuebec, paymentLabel, registrationLines, type Region } from "./region";
 import { rbqLine } from "./rbq";
@@ -41,10 +47,10 @@ export type PdfArgs = {
 
 /** PDF words per language (fr/en: the exact wording used before zh/ar were added). */
 const W = {
-  fr: { quote: "SOUMISSION", invoice: "FACTURE", from: "DE", billTo: "CLIENT", yourBiz: "Votre entreprise", site: "Chantier", job: "Travaux", to: " au ", valid: "Valide jusqu'au", due: "Échéance", terms: "Conditions", wm: "TRADEQUOTE GRATUIT", genPro: "Généré avec TradeQuote Pro", genFree: "Généré avec TradeQuote Gratuit – tradequote.faitle.net", vat: "TVA", net: "Montant HT", subHT: "Sous-total HT", ttc: "Total TTC", sep: " : " },
-  en: { quote: "QUOTE", invoice: "INVOICE", from: "FROM", billTo: "BILL TO", yourBiz: "Your Business", site: "Site", job: "Job date", to: " to ", valid: "Valid until", due: "Due date", terms: "Terms", wm: "TRADEQUOTE FREE", genPro: "Generated with TradeQuote Pro", genFree: "Generated with TradeQuote Free", vat: "VAT", net: "Amount excl. VAT", subHT: "Subtotal excl. VAT", ttc: "Total incl. VAT", sep: " : " },
-  zh: { quote: "报价单", invoice: "发票", from: "开票方", billTo: "客户", yourBiz: "您的企业", site: "工地", job: "施工日期", to: " 至 ", valid: "有效期至", due: "付款截止日", terms: "条款", wm: "TRADEQUOTE 免费版", genPro: "由 TradeQuote Pro 生成", genFree: "由 TradeQuote 免费版生成 – tradequote.faitle.net", vat: "增值税", net: "不含税金额", subHT: "不含税小计", ttc: "含税总计", sep: "：" },
-  ar: { quote: "عرض سعر", invoice: "فاتورة", from: "من", billTo: "العميل", yourBiz: "شركتك", site: "موقع العمل", job: "تاريخ العمل", to: " إلى ", valid: "صالح حتى", due: "تاريخ الاستحقاق", terms: "الشروط", wm: "TRADEQUOTE FREE", genPro: "أُنشئ باستخدام TradeQuote Pro", genFree: "أُنشئ باستخدام TradeQuote المجاني – tradequote.faitle.net", vat: "ض.ق.م", net: "المبلغ دون الضريبة", subHT: "المجموع الفرعي دون الضريبة", ttc: "الإجمالي شامل الضريبة", sep: ": " },
+  fr: { quote: "SOUMISSION", invoice: "FACTURE", from: "DE", billTo: "CLIENT", yourBiz: "Votre entreprise", site: "Chantier", job: "Travaux", to: " au ", valid: "Valide jusqu'au", due: "Échéance", terms: "Conditions", wm: "TRADEQUOTE GRATUIT", genPro: "Généré avec TradeQuote Pro", genFree: "Généré avec TradeQuote Gratuit – tradequote.faitle.net", vat: "TVA", net: "Montant HT", subHT: "Sous-total HT", ttc: "Total TTC", sep: " : ", amount: "Montant", num: "N°", accept: "Acceptation", acceptBody: "Le client accepte la présente soumission, les travaux décrits et les conditions ci-dessus.", sign: "Signature", signDate: "Date", signName: "Nom en lettres moulées" },
+  en: { quote: "QUOTE", invoice: "INVOICE", from: "FROM", billTo: "BILL TO", yourBiz: "Your Business", site: "Site", job: "Job date", to: " to ", valid: "Valid until", due: "Due date", terms: "Terms", wm: "TRADEQUOTE FREE", genPro: "Generated with TradeQuote Pro", genFree: "Generated with TradeQuote Free", vat: "VAT", net: "Amount excl. VAT", subHT: "Subtotal excl. VAT", ttc: "Total incl. VAT", sep: " : ", amount: "Amount", num: "No.", accept: "Acceptance", acceptBody: "The client accepts this quote, the work described and the terms above.", sign: "Signature", signDate: "Date", signName: "Name in block letters" },
+  zh: { quote: "报价单", invoice: "发票", from: "开票方", billTo: "客户", yourBiz: "您的企业", site: "工地", job: "施工日期", to: " 至 ", valid: "有效期至", due: "付款截止日", terms: "条款", wm: "TRADEQUOTE 免费版", genPro: "由 TradeQuote Pro 生成", genFree: "由 TradeQuote 免费版生成 – tradequote.faitle.net", vat: "增值税", net: "不含税金额", subHT: "不含税小计", ttc: "含税总计", sep: "：", amount: "金额", num: "编号", accept: "客户确认", acceptBody: "客户接受本报价单、所述工程及上述条款。", sign: "签名", signDate: "日期", signName: "姓名（正楷）" },
+  ar: { quote: "عرض سعر", invoice: "فاتورة", from: "من", billTo: "العميل", yourBiz: "شركتك", site: "موقع العمل", job: "تاريخ العمل", to: " إلى ", valid: "صالح حتى", due: "تاريخ الاستحقاق", terms: "الشروط", wm: "TRADEQUOTE FREE", genPro: "أُنشئ باستخدام TradeQuote Pro", genFree: "أُنشئ باستخدام TradeQuote المجاني – tradequote.faitle.net", vat: "ض.ق.م", net: "المبلغ دون الضريبة", subHT: "المجموع الفرعي دون الضريبة", ttc: "الإجمالي شامل الضريبة", sep: ": ", amount: "المبلغ", num: "رقم", accept: "قبول", acceptBody: "يقبل العميل عرض السعر هذا والأعمال الموصوفة والشروط أعلاه.", sign: "التوقيع", signDate: "التاريخ", signName: "الاسم" },
 } as const;
 
 export function pdfFileName(a: Pick<PdfArgs, "lang" | "docType" | "meta">): string {
@@ -102,7 +108,6 @@ const RTL_OPTS = { isInputVisual: false, isOutputVisual: true, isInputRtl: true,
 export function buildTradeQuotePDF(a: PdfArgs): jsPDF {
   const doc = new jsPDF();
   const w = doc.internal.pageSize.getWidth();
-  const primary: [number, number, number] = [37, 99, 235];
   const lang = a.lang;
   const fr = lang === "fr";
   const rtl = lang === "ar";
@@ -167,95 +172,155 @@ export function buildTradeQuotePDF(a: PdfArgs): jsPDF {
   const totalLabel = vat ? S.ttc : a.labels.total;
 
   const title = a.docType === "quote" ? S.quote : S.invoice;
+  const ink: [number, number, number] = [23, 33, 28];
+  const spruce: [number, number, number] = [15, 76, 58];
+  const copper: [number, number, number] = [166, 90, 42];
+  const mute: [number, number, number] = [90, 99, 94];
+  const rule: [number, number, number] = [220, 214, 204];
+  const paper: [number, number, number] = [247, 244, 239];
+  const pageH = doc.internal.pageSize.getHeight();
+  const bottom = 16;
+  const contentW = w - 28;
 
-  doc.setFillColor(...primary);
-  doc.rect(0, 0, w, 26, "F");
-  let titleX = 14;
+  /** Light free-plan watermark, drawn before page content so amounts stay readable. */
+  const paintMark = () => {
+    if (a.plan !== "free") return;
+    doc.setFontSize(34);
+    doc.setTextColor(214, 214, 214);
+    setFont("bold");
+    doc.text(S.wm, w / 2, 168, { align: "center", angle: 32 });
+  };
+  const runningHeader = () => {
+    doc.setFillColor(...spruce);
+    doc.rect(0, 0, w, 2.4, "F");
+    doc.setFontSize(8);
+    doc.setTextColor(...ink);
+    setFont("bold");
+    const who = doc.splitTextToSize(a.company.name || S.yourBiz, 110)[0] as string;
+    T(who, 14, 9);
+    setFont("normal");
+    doc.setTextColor(...mute);
+    T(`${title}  ${a.meta.number}`, w - 14, 9, { align: "right" });
+  };
+  /** Starts a new page when the next block would collide with the footer. */
+  const room = (y: number, h: number) => {
+    if (y + h <= pageH - bottom) return y;
+    doc.addPage();
+    paintMark();
+    runningHeader();
+    return 16;
+  };
+
+  paintMark();
+  doc.setFillColor(...spruce);
+  doc.rect(0, 0, w, 3.2, "F");
+  doc.setFillColor(...copper);
+  doc.rect(0, 3.2, w, 0.7, "F");
+
+  let textX = 14;
   if (a.logo) {
     try {
-      const box = fitLogo(a.logo, 44, 18);
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(rtl ? w - 10 - (box.w + 4) : 10, 4, box.w + 4, box.h + 2, 1.5, 1.5, "F");
-      doc.addImage(a.logo.dataUrl, logoFormat(a.logo), rtl ? w - 12 - box.w : 12, 5, box.w, box.h, undefined, "FAST");
-      titleX = 10 + box.w + 4 + 6;
+      const box = fitLogo(a.logo, 32, 16);
+      doc.addImage(a.logo.dataUrl, logoFormat(a.logo), rtl ? w - 14 - box.w : 14, 8, box.w, box.h, undefined, "FAST");
+      textX = 14 + box.w + 5;
     } catch { /* unreadable image: PDF without logo */ }
   }
-  doc.setTextColor(255);
-  setFont("bold");
-  doc.setFontSize(16);
-  T(title, titleX, 17);
-  doc.setFontSize(9);
-  setFont("normal");
-  T(`# ${a.meta.number}`, w - 14, 12, { align: "right" });
-  T(fd(a.meta.date), w - 14, 18, { align: "right" });
-  if (rbq) {
-    setFont("bold");
-    T(rbq, w - 14, 24, { align: "right" });
-    setFont("normal");
-  }
 
-  let y = 36;
-  doc.setTextColor(100);
-  doc.setFontSize(8);
+  const nameMax = 96;
+  doc.setTextColor(...ink);
   setFont("bold");
-  T(S.from, 14, y);
-  T(S.billTo, w / 2 + 4, y);
-  y += 6;
-  doc.setFontSize(11);
-  doc.setTextColor(20);
-  setFont("bold");
-  T(a.company.name || S.yourBiz, 14, y);
-  T(a.client.name || "Client", w / 2 + 4, y);
-  y += 5;
+  doc.setFontSize(13);
+  const nameLines = doc.splitTextToSize(a.company.name || S.yourBiz, nameMax) as string[];
+  nameLines.slice(0, 2).forEach((ln, i) => T(ln, textX, 14 + i * 5.2));
+  let ly = 14 + Math.min(nameLines.length, 2) * 5.2 + 1.2;
   setFont("normal");
   doc.setFontSize(8);
-  doc.setTextColor(70);
+  doc.setTextColor(...mute);
   const sep = S.sep;
-  const left = [
-    rbq,
+  const idLines = [
     a.company.address,
     a.company.city,
-    a.company.email,
-    a.company.phone,
-    ...registrationLines(a.company, region, lang),
+    [a.company.phone, a.company.email].filter(Boolean).join("  ·  "),
   ].filter(Boolean) as string[];
-  const right = [
-    a.client.address,
-    a.client.city,
-    a.client.email,
-    a.client.phone || "",
-    a.jobSite ? `${S.site}${sep}${a.jobSite}` : "",
-    a.jobDate
-      ? `${S.job}${sep}${fd(a.jobDate)}${a.jobEndDate && a.jobEndDate > a.jobDate ? S.to + fd(a.jobEndDate) : ""}`
-      : "",
-    a.meta.due
-      ? a.docType === "quote"
-        ? `${S.valid}${sep}${fd(a.meta.due)}`
-        : `${S.due}${sep}${fd(a.meta.due)}`
-      : "",
+  idLines.forEach((ln) => {
+    const parts = doc.splitTextToSize(ln, nameMax) as string[];
+    parts.slice(0, 2).forEach((p) => { T(p, textX, ly); ly += 3.6; });
+  });
+  if (rbq) {
+    setFont("bold");
+    doc.setTextColor(...ink);
+    T(rbq, textX, ly);
+    ly += 4;
+    setFont("normal");
+  }
+  doc.setTextColor(...mute);
+  registrationLines(a.company, region, lang).forEach((ln) => {
+    T(ln, textX, ly);
+    ly += 3.6;
+  });
+
+  doc.setTextColor(...spruce);
+  setFont("bold");
+  doc.setFontSize(15);
+  T(title, w - 14, 14, { align: "right" });
+  doc.setFontSize(9);
+  doc.setTextColor(...ink);
+  setFont("normal");
+  let ry = 20;
+  const metaRight = [
+    a.meta.number ? `${S.num} ${a.meta.number}` : "",
+    fd(a.meta.date),
+    a.meta.due ? `${a.docType === "quote" ? S.valid : S.due}${sep}${fd(a.meta.due)}` : "",
   ].filter(Boolean) as string[];
-  left.forEach((l, i) => {
-    // RBQ licence line printed in bold, as required on every quote/invoice
-    setFont(rbq && i === 0 ? "bold" : "normal");
-    T(l, 14, y + i * 4);
+  metaRight.forEach((ln) => { T(ln, w - 14, ry, { align: "right" }); ry += 4.2; });
+
+  let y = Math.max(ly, ry) + 4;
+  doc.setDrawColor(...rule);
+  doc.setLineWidth(0.3);
+  doc.line(14, y, w - 14, y);
+  y += 6;
+
+  const clientLines = [a.client.name || "—", a.client.address, a.client.city, a.client.email, a.client.phone || ""].filter(Boolean) as string[];
+  const jobLines = [
+    a.jobSite || "",
+    a.jobDate ? `${S.job}${sep}${fd(a.jobDate)}${a.jobEndDate && a.jobEndDate > a.jobDate ? S.to + fd(a.jobEndDate) : ""}` : "",
+  ].filter(Boolean) as string[];
+  const blockRows = Math.max(clientLines.length, jobLines.length, 1);
+  const blockH = 7 + blockRows * 3.8;
+  doc.setFillColor(...paper);
+  doc.roundedRect(14, y - 1, contentW, blockH, 1.2, 1.2, "F");
+  doc.setFontSize(7);
+  setFont("bold");
+  doc.setTextColor(...spruce);
+  T(S.billTo, 18, y + 3);
+  T(lang === "zh" || lang === "ar" ? S.site : S.site.toUpperCase(), w / 2 + 4, y + 3);
+  setFont("normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...ink);
+  clientLines.forEach((ln, i) => {
+    setFont(i === 0 ? "bold" : "normal");
+    T(ln, 18, y + 8 + i * 3.8);
   });
   setFont("normal");
-  right.forEach((l, i) => T(l, w / 2 + 4, y + i * 4));
+  doc.setTextColor(...ink);
+  jobLines.forEach((ln, i) => T(doc.splitTextToSize(ln, 80)[0] as string, w / 2 + 4, y + 8 + i * 3.8));
 
-  const startY = Math.max(y + left.length * 4, y + right.length * 4) + 8;
+  const startY = y + blockH + 4;
   type Cell = { cellWidth: number; halign?: "left" | "center" | "right" };
   const head = vat
     ? [a.labels.description, a.labels.qty, S.vat, a.labels.rate, S.net]
-    : [a.labels.description, a.labels.qty, a.labels.rate, a.labels.subtotal];
-  const body = printableItems(a.items).map((i) =>
-    vat
-      ? [i.description || "—", String(i.quantity), formatRate(lineVatRate(a.taxPreset || "", i.vatRate, a.docVat), lang), formatMoney(i.unitPrice), formatMoney(i.quantity * i.unitPrice)]
-      : [i.description || "—", String(i.quantity), formatMoney(i.unitPrice), formatMoney(i.quantity * i.unitPrice)]
-  );
+    : [a.labels.description, a.labels.qty, a.labels.rate, S.amount];
+  const qtyOf = (n: number) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+  const body = printableItems(a.items).map((i) => {
+    const qty = qtyOf(i.quantity);
+    const price = qtyOf(i.unitPrice);
+    return vat
+      ? [i.description || "—", String(qty), formatRate(lineVatRate(a.taxPreset || "", i.vatRate, a.docVat), lang), formatMoney(price), formatMoney(qty * price)]
+      : [i.description || "—", String(qty), formatMoney(price), formatMoney(qty * price)];
+  });
   const cols: Cell[] = vat
-    ? [{ cellWidth: 76 }, { cellWidth: 16, halign: "center" }, { cellWidth: 18, halign: "center" }, { cellWidth: 31, halign: "right" }, { cellWidth: 31, halign: "right" }]
-    : [{ cellWidth: 90 }, { cellWidth: 18, halign: "center" }, { cellWidth: 32, halign: "right" }, { cellWidth: 32, halign: "right" }];
-  // Arabic: columns in right-to-left order, text aligned to the right.
+    ? [{ cellWidth: 78 }, { cellWidth: 16, halign: "center" }, { cellWidth: 20, halign: "center" }, { cellWidth: 34, halign: "right" }, { cellWidth: 34, halign: "right" }]
+    : [{ cellWidth: 96 }, { cellWidth: 18, halign: "center" }, { cellWidth: 34, halign: "right" }, { cellWidth: 34, halign: "right" }];
   const flip = (c: Cell): Cell => ({ ...c, halign: c.halign === "center" ? "center" : c.halign === "right" ? "left" : "right" });
   const order = rtl ? cols.map((_, k) => cols.length - 1 - k) : cols.map((_, k) => k);
   const columnStyles: Record<number, Cell> = {};
@@ -264,88 +329,124 @@ export function buildTradeQuotePDF(a: PdfArgs): jsPDF {
   autoTable(doc, {
     startY,
     head: [order.map((k) => head[k])],
-    body: body.map((r) => order.map((k) => r[k])),
-    theme: "striped",
-    headStyles: { fillColor: primary, textColor: 255, fontStyle: "bold", fontSize: 9, ...fontStyles, ...(rtl ? { halign: "right" } : {}) },
-    bodyStyles: { fontSize: 9, ...fontStyles },
+    body: body.length ? body.map((r) => order.map((k) => r[k])) : [order.map(() => "—")],
+    theme: "plain",
+    headStyles: { fillColor: spruce, textColor: 255, fontStyle: "bold", fontSize: 8, cellPadding: 1.8, ...fontStyles, ...(rtl ? { halign: "right" } : {}) },
+    bodyStyles: { fontSize: 8.5, textColor: ink, cellPadding: 1.6, ...fontStyles },
+    alternateRowStyles: { fillColor: paper },
     columnStyles,
-    margin: { left: 14, right: 14 },
+    margin: { left: 14, right: 14, top: 16, bottom },
+    willDrawPage: (data: { pageNumber: number }) => { if (data.pageNumber > 1) { paintMark(); runningHeader(); } },
   });
 
-  let fy = (doc as any).lastAutoTable.finalY + 8;
+  let fy = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
   if (needsFont(lang)) setFont("normal");
-  doc.setFontSize(9);
-  doc.setTextColor(80);
-  T(subtotalLabel, w - 70, fy);
-  T(formatMoney(a.subtotal), w - 14, fy, { align: "right" });
-  if (a.discountPct > 0) {
-    fy += 5;
-    T(`${a.labels.discount} (${a.discountPct}%)`, w - 70, fy);
-    T(`-${formatMoney(a.discountAmount)}`, w - 14, fy, { align: "right" });
-  }
-  a.taxLines.forEach((line) => {
-    fy += 5;
-    T(`${line.label} (${formatRate(line.rate, lang)})`, w - 70, fy);
-    T(formatMoney(line.amount), w - 14, fy, { align: "right" });
-  });
-  fy += 6;
-  setFont("bold");
-  doc.setFontSize(11);
-  doc.setTextColor(...primary);
-  T(totalLabel, w - 70, fy);
-  T(formatMoney(a.total), w - 14, fy, { align: "right" });
-  if (preset?.mention) {
-    // e.g. French VAT franchise: "TVA non applicable, art. 293 B du CGI".
-    fy += 6;
-    setFont("bold");
-    doc.setFontSize(8);
-    doc.setTextColor(30);
-    const m = doc.splitTextToSize(presetMention(preset.mention, lang), 110) as string[];
-    T(m, w - 14, fy, { align: "right" });
-    fy += (m.length - 1) * 4;
-  }
+
+  const totalRows: [string, string, boolean][] = [[subtotalLabel, formatMoney(a.subtotal), false]];
+  if (a.discountPct > 0) totalRows.push([`${a.labels.discount} (${a.discountPct} %)`, `−${formatMoney(a.discountAmount)}`, false]);
+  for (const line of a.taxLines) totalRows.push([`${line.label} (${formatRate(line.rate, lang)})`, formatMoney(line.amount), false]);
+  totalRows.push([totalLabel, formatMoney(a.total), true]);
   if (a.depositPct > 0) {
-    fy += 6;
-    setFont("normal");
-    doc.setFontSize(9);
-    doc.setTextColor(80);
-    T(`${a.labels.depositAmt} (${a.depositPct}%)`, w - 70, fy);
-    T(formatMoney(a.depositAmt), w - 14, fy, { align: "right" });
-    fy += 5;
-    setFont("bold");
-    T(a.labels.balance, w - 70, fy);
-    T(formatMoney(a.balance), w - 14, fy, { align: "right" });
+    totalRows.push([`${a.labels.depositAmt} (${a.depositPct} %)`, formatMoney(a.depositAmt), false]);
+    totalRows.push([a.labels.balance, formatMoney(a.balance), true]);
   }
-  fy += 12;
+  const boxW = 88;
+  const boxX = w - 14 - boxW;
+  let boxH = 6 + totalRows.length * 5.2;
+  if (preset?.mention) boxH += 10;
+  fy = room(fy, boxH + 2);
+  doc.setFillColor(...paper);
+  doc.roundedRect(boxX, fy - 3, boxW, boxH, 1.2, 1.2, "F");
+  let ty = fy + 1;
+  totalRows.forEach(([lab, amt, strong]) => {
+    setFont(strong ? "bold" : "normal");
+    doc.setFontSize(strong ? 11 : 9);
+    doc.setTextColor(...(strong ? spruce : mute));
+    T(lab, boxX + 3, ty);
+    doc.setTextColor(...(strong ? spruce : ink));
+    T(amt, w - 17, ty, { align: "right" });
+    ty += strong ? 6 : 5;
+  });
+  fy = ty;
+  if (preset?.mention) {
+    setFont("bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(...ink);
+    const m = doc.splitTextToSize(presetMention(preset.mention, lang), boxW - 6) as string[];
+    T(m, w - 17, fy, { align: "right" });
+    fy += m.length * 3.4;
+  }
+
+  fy += 4;
   if (a.company.interac) {
-    setFont("bold");
-    doc.setFontSize(8);
-    doc.setTextColor(30);
     const pl = paymentLabel(region, lang);
-    T(pl, 14, fy);
-    setFont("normal");
-    T(a.company.interac, region.country === "CA" && !needsFont(lang) ? 52 : 14 + doc.getTextWidth(pl) + 3, fy);
-    fy += 6;
-  }
-  if (a.meta.notes) {
+    const pay = doc.splitTextToSize(`${pl} ${a.company.interac}`, contentW) as string[];
+    fy = room(fy, pay.length * 4 + 2);
     setFont("bold");
     doc.setFontSize(8);
-    doc.setTextColor(100);
-    T(S.terms, 14, fy);
-    setFont("normal");
-    doc.setTextColor(60);
-    T(doc.splitTextToSize(a.meta.notes, w - 28), 14, fy + 4);
+    doc.setTextColor(...ink);
+    pay.forEach((ln, i) => { if (i) setFont("normal"); T(ln, 14, fy); fy += 3.8; });
   }
-  if (a.plan === "free") {
-    doc.setFontSize(32);
-    doc.setTextColor(230);
+
+  if (a.meta.notes.trim()) {
+    fy += 2;
+    fy = room(fy, 8);
     setFont("bold");
-    doc.text(S.wm, w / 2, 150, { align: "center", angle: 25 });
+    doc.setFontSize(8);
+    doc.setTextColor(...spruce);
+    T(S.terms, 14, fy);
+    fy += 4;
+    setFont("normal");
+    doc.setTextColor(...mute);
+    const noteLines = doc.splitTextToSize(a.meta.notes.trim(), contentW) as string[];
+    for (const ln of noteLines) {
+      fy = room(fy, 4);
+      T(ln, 14, fy);
+      fy += 3.6;
+    }
   }
-  doc.setFontSize(7);
-  doc.setTextColor(150);
-  setFont("normal");
-  T(a.plan === "pro" ? S.genPro : S.genFree, w / 2, 287, { align: "center" });
+
+  if (a.docType === "quote") {
+    const sigH = 30;
+    fy = room(fy + 3, sigH);
+    doc.setDrawColor(...rule);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(14, fy, contentW, sigH, 1.2, 1.2, "S");
+    setFont("bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...spruce);
+    T(S.accept, 18, fy + 4.5);
+    setFont("normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(...mute);
+    const bodyLines = doc.splitTextToSize(S.acceptBody, contentW - 10) as string[];
+    bodyLines.slice(0, 2).forEach((ln, i) => T(ln, 18, fy + 8.4 + i * 3.2));
+    doc.setTextColor(...ink);
+    doc.setFontSize(7);
+    T(S.sign, 18, fy + 16.5);
+    T(S.signDate, w / 2 + 4, fy + 16.5);
+    doc.setDrawColor(120, 114, 104);
+    doc.setLineWidth(0.3);
+    doc.line(18, fy + 20.2, w / 2 - 6, fy + 20.2);
+    doc.line(w / 2 + 4, fy + 20.2, w - 18, fy + 20.2);
+    doc.setTextColor(...mute);
+    T(S.signName, 18, fy + 24.2);
+    doc.line(18, fy + 27.6, w - 18, fy + 27.6);
+  }
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(...rule);
+    doc.setLineWidth(0.2);
+    doc.line(14, pageH - 11, w - 14, pageH - 11);
+    doc.setFontSize(7);
+    doc.setTextColor(130, 130, 130);
+    setFont("normal");
+    const foot = doc.splitTextToSize(a.plan === "pro" ? S.genPro : S.genFree, contentW - 24)[0] as string;
+    T(foot, 14, pageH - 6.5);
+    T(`${i} / ${pages}`, w - 14, pageH - 6.5, { align: "right" });
+  }
   return doc;
 }
 

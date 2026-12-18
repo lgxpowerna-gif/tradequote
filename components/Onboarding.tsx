@@ -18,7 +18,7 @@ export const ONBOARDED_KEY = "tq_onboarded";
  * licence (elsewhere), then tax/registration numbers and logo (optional), then a trade template.
  * Only shown to new users (no business name, no document).
  */
-export function Onboarding({ t, lang, biz, onBiz, logo, onLogo, onClose, region, onRegion, onLang }: {
+export function Onboarding({ t, lang, biz, onBiz, logo, onLogo, onClose, region, onRegion, onLang, demos = [] }: {
   t: T;
   lang: Lang;
   region: Region;
@@ -28,8 +28,9 @@ export function Onboarding({ t, lang, biz, onBiz, logo, onLogo, onClose, region,
   onBiz: (b: Partial<Biz>) => void;
   logo: Logo | null;
   onLogo: (l: Logo | null) => void;
-  /** template = id of the chosen trade template, null = no template; done = false when skipped. */
-  onClose: (r: { done: boolean; template: string | null }) => void;
+  /** template = id of the chosen trade template, null = no template; done = false when skipped. sample = realistic example id. */
+  onClose: (r: { done: boolean; template: string | null; sample?: string | null }) => void;
+  demos?: { id: string; label: string }[];
 }) {
   const [step, setStep] = useState(1);
   const inp = "w-full border rounded-lg px-3 py-2.5 text-sm";
@@ -103,6 +104,13 @@ export function Onboarding({ t, lang, biz, onBiz, logo, onLogo, onClose, region,
         {step === 3 && (
           <div className="space-y-3">
             <p className="text-sm text-slate-600">{t.ob3Text}</p>
+            {demos.length > 0 && (
+              <div className="grid grid-cols-1 gap-2">
+                {demos.map((d) => (
+                  <button key={d.id} type="button" onClick={() => onClose({ done: true, template: null, sample: d.id })} className="border border-spruce/30 bg-spruce-soft rounded-xl px-3 py-3 text-sm font-semibold text-left text-spruce hover:bg-spruce hover:text-white" data-testid={`onb-demo-${d.id}`}>{d.label}</button>
+                ))}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               {TEMPLATES.map((x) => (
                 <button key={x.id} type="button" onClick={() => onClose({ done: true, template: x.id })} className="border rounded-xl px-3 py-3 text-sm font-medium hover:border-blue-500 hover:bg-blue-50 text-left" data-testid={`onb-tpl-${x.id}`}>{x.label[lang]}</button>

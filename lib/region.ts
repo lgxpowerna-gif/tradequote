@@ -86,16 +86,18 @@ export function numberLocale(r: Region, lang: RLang): string {
   return r.country === "FR" ? "fr-FR" : r.country === "BE" ? "fr-BE" : "fr-CH";
 }
 
-/** Money formatted for the region (no-break spaces kept; the PDF replaces them). */
+/** Money formatted for the region (no-break spaces kept; the PDF replaces them). Non-finite values (NaN, null, undefined) print as zero — never "NaN" or "$null". */
 export function formatMoney(n: number, r: Region, lang: RLang): string {
-  return new Intl.NumberFormat(numberLocale(r, lang), { style: "currency", currency: currencyOf(r) }).format(n);
+  const v = typeof n === "number" && Number.isFinite(n) ? n : 0;
+  return new Intl.NumberFormat(numberLocale(r, lang), { style: "currency", currency: currencyOf(r) }).format(v);
 }
 
-/** YYYY-MM-DD as printed: unchanged (ISO) in Canada, MM/DD/YYYY in the US, DD/MM/YYYY in France and Belgium, DD.MM.YYYY in Switzerland. */
+/** YYYY-MM-DD as printed: unchanged (ISO) in Canada, MM/DD/YYYY in the US, DD/MM/YYYY in France and Belgium, DD.MM.YYYY in Switzerland. Invalid dates print blank. */
 export function formatDate(ymd: string, r: Region): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || "");
-  if (!m || r.country === "CA") return ymd;
+  if (!m) return "";
   const [, y, mo, d] = m;
+  if (r.country === "CA") return `${y}-${mo}-${d}`;
   if (r.country === "US") return `${mo}/${d}/${y}`;
   if (r.country === "CH") return `${d}.${mo}.${y}`;
   return `${d}/${mo}/${y}`;

@@ -33,7 +33,10 @@ export function ClientsPanel({ t, clients, onSave, onDelete, onNewQuote }: {
       <p className="text-sm text-slate-500 mb-4">{clients.length} {t.clientsCount} · {t.clientsNote}</p>
       {clients.length > 0 && <input placeholder={t.clientsSearch} value={q} onChange={(e) => setQ(e.target.value)} className={`${inp} mb-4 max-w-md`} data-testid="clients-search" />}
       {clients.length === 0 ? (
-        <div className="bg-white border rounded-2xl p-10 text-center text-slate-500">{t.clientsEmpty}</div>
+        <div className="bg-white border border-dashed border-line rounded-2xl p-10 text-center">
+          <p className="font-medium text-slate-800">{t.clientsEmpty}</p>
+          <p className="text-sm text-slate-500 mt-1">{t.clientsNote}</p>
+        </div>
       ) : (
         <ul className="space-y-2" data-testid="clients-list">
           {shown.map((c) => (

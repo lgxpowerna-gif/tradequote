@@ -8,9 +8,9 @@ export const contentType = "image/png";
 export default function Image() {
   return new ImageResponse(
     (
-      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "72px 80px", background: "#2563eb", color: "#fff", fontFamily: "sans-serif" }}>
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "72px 80px", background: "#0f4c3a", color: "#fff", fontFamily: "sans-serif" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 28 }}>
-          <div style={{ width: 96, height: 96, borderRadius: 22, background: "#ffffff", color: "#2563eb", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 60, fontWeight: 700 }}>T</div>
+          <div style={{ width: 96, height: 96, borderRadius: 18, background: "#f4f1ea", color: "#0f4c3a", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 42, fontWeight: 700 }}>TQ</div>
           <div style={{ fontSize: 64, fontWeight: 700 }}>TradeQuote</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
